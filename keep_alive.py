@@ -102,11 +102,15 @@ def resolve_paths(config: dict, base_dir: str) -> dict:
 
     A relative ``token_path`` or ``client_secret_path`` (and the default used
     when the key is absent) is taken relative to ``base_dir``; an absolute
-    path is kept as it is.
+    path is kept as it is. Before that, ``~`` and environment variables are
+    expanded, so ``~/token.json`` and ``$HOME/token.json`` both point at the
+    home folder.
     """
     resolved = dict(config)
     for key, default in PATH_DEFAULTS.items():
-        resolved[key] = os.path.join(base_dir, config.get(key, default))
+        value = os.path.expandvars(config.get(key, default))
+        value = os.path.expanduser(value)
+        resolved[key] = os.path.join(base_dir, value)
     return resolved
 
 

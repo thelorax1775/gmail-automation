@@ -667,6 +667,73 @@ def test_failed_write_leaves_the_previous_token_file_intact(tmp_path, patched_lo
     assert sorted(os.listdir(tmp_path)) == ["client_secret.json", "token.json"]
 
 
+# --- Path expansion in the config -------------------------------------------
+
+
+def test_resolve_paths_expands_a_leading_tilde(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    resolved = keep_alive.resolve_paths(
+        {
+            "token_path": "~/gmail/token.json",
+            "client_secret_path": "~/gmail/secret.json",
+        },
+        "/opt/ga",
+    )
+
+    assert resolved["token_path"] == os.path.join(str(tmp_path), "gmail/token.json")
+    assert resolved["client_secret_path"] == os.path.join(
+        str(tmp_path), "gmail/secret.json"
+    )
+
+
+def test_resolve_paths_expands_environment_variables(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GA_TOKEN_DIR", str(tmp_path / "state"))
+
+    resolved = keep_alive.resolve_paths(
+        {
+            "token_path": "$HOME/gmail/token.json",
+            "client_secret_path": "$GA_TOKEN_DIR/secret.json",
+        },
+        "/opt/ga",
+    )
+
+    assert resolved["token_path"] == os.path.join(str(tmp_path), "gmail/token.json")
+    assert resolved["client_secret_path"] == os.path.join(
+        str(tmp_path), "state", "secret.json"
+    )
+
+
+def test_resolve_paths_keeps_relative_paths_against_the_base_directory(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    resolved = keep_alive.resolve_paths(
+        {"token_path": "state/token.json", "client_secret_path": "secret.json"},
+        "/opt/ga",
+    )
+
+    assert resolved["token_path"] == os.path.join("/opt/ga", "state/token.json")
+    assert resolved["client_secret_path"] == os.path.join("/opt/ga", "secret.json")
+
+
+def test_resolve_paths_keeps_absolute_paths(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    resolved = keep_alive.resolve_paths(
+        {
+            "token_path": "/etc/ga/token.json",
+            "client_secret_path": "/etc/ga/secret.json",
+        },
+        "/opt/ga",
+    )
+
+    assert resolved["token_path"] == "/etc/ga/token.json"
+    assert resolved["client_secret_path"] == "/etc/ga/secret.json"
+
+
 # --- The --config path, the config file's content and unsupported keys -------
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(keep_alive.__file__))
