@@ -121,11 +121,17 @@ def save_token(token_path: str, token_json: str) -> None:
     be readable by other users whatever the umask is. The data goes to a
     temporary file in the same directory first and is then moved over the old
     file, so a crash partway leaves the previous token file untouched.
+
+    A ``token_path`` that is a symlink is followed: the new token is written to
+    the file the link points at, so the link itself stays a link.
     """
-    directory = os.path.dirname(token_path) or "."
+    # Follow a symlink so the link survives and the file it points at is the
+    # one that gets the new content.
+    real_path = os.path.realpath(token_path)
+    directory = os.path.dirname(real_path) or "."
     # mkstemp creates the file with mode 0600 regardless of the umask.
     fd, tmp_path = tempfile.mkstemp(
-        dir=directory, prefix=os.path.basename(token_path) + ".", suffix=".tmp"
+        dir=directory, prefix=os.path.basename(real_path) + ".", suffix=".tmp"
     )
     try:
         with os.fdopen(fd, "w") as tmp_file:
@@ -133,7 +139,7 @@ def save_token(token_path: str, token_json: str) -> None:
             tmp_file.flush()
             os.fsync(tmp_file.fileno())
         os.chmod(tmp_path, 0o600)
-        os.replace(tmp_path, token_path)
+        os.replace(tmp_path, real_path)
     except BaseException:
         try:
             os.unlink(tmp_path)
@@ -172,6 +178,17 @@ def get_gmail_service(config: dict, interactive: bool = False):
         try:
             creds.refresh(Request())
         except RefreshError as e:
+            if getattr(e, "retryable", False):
+                # A temporary problem at Google (an outage, a 5xx, a timeout):
+                # the refresh token is fine, so wait for the next scheduled run
+                # instead of asking for a new login.
+                logging.error(
+                    "Google's service had a temporary problem while renewing "
+                    "the saved login (%s). The next scheduled run will try "
+                    "again; no new login is needed.",
+                    e,
+                )
+                sys.exit(1)
             # The refresh token was revoked or has expired: a new login is needed.
             logging.warning("Could not renew the saved login: %s", e)
             creds = None

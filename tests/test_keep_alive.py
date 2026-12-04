@@ -520,6 +520,67 @@ def test_refresh_error_without_a_terminal_exits_1_and_says_how_to_log_in(
     assert token.read_text() == before
 
 
+def test_temporary_refresh_error_exits_1_and_asks_the_user_to_wait(
+    tmp_path, patched_login, caplog
+):
+    """A retryable RefreshError is an outage, not a revoked login.
+
+    The run says Google's service had a temporary problem and that the next
+    scheduled run will try again; it does not tell the user to log in again
+    and it leaves the token file alone.
+    """
+    token = write_expired_token(tmp_path)
+    before = token.read_bytes()
+    config = login_config(tmp_path)
+    patched_login.refresh.side_effect = RefreshError(
+        "Bad Gateway", {"error": "server_error"}, retryable=True
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        keep_alive.get_gmail_service(config)
+
+    assert exit_info.value.code == 1
+    patched_login.refresh.assert_called_once()
+    assert patched_login.flow.mock_calls == []
+    patched_login.build.assert_not_called()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    message = errors[0].getMessage()
+    assert "temporary" in message
+    assert "next scheduled run" in message
+    # No manual-login advice for a temporary outage.
+    assert "--interactive" not in message
+    assert "--interactive" not in caplog.text
+    assert "manual login" not in caplog.text
+    # The saved token is still good; it must not be touched.
+    assert token.read_bytes() == before
+
+
+def test_rejected_refresh_token_still_asks_for_a_manual_login(
+    tmp_path, patched_login, caplog
+):
+    """A non-retryable RefreshError keeps the manual-login behaviour."""
+    token = write_expired_token(tmp_path)
+    before = token.read_bytes()
+    config = login_config(tmp_path)
+    patched_login.refresh.side_effect = RefreshError(
+        "invalid_grant: fake revoked", retryable=False
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        keep_alive.get_gmail_service(config)
+
+    assert exit_info.value.code == 1
+    patched_login.refresh.assert_called_once()
+    assert patched_login.flow.mock_calls == []
+    patched_login.build.assert_not_called()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    assert "manual login is needed" in errors[0].getMessage()
+    assert "--interactive" in errors[0].getMessage()
+    assert token.read_bytes() == before
+
+
 def test_no_token_without_a_terminal_exits_1_without_the_browser_flow(
     tmp_path, patched_login, caplog
 ):
@@ -636,6 +697,44 @@ def test_save_token_with_a_bare_file_name_writes_into_the_current_directory(
     assert (tmp_path / "token.json").read_text() == '{"fake": true}'
     assert file_mode(tmp_path / "token.json") == 0o600
     assert os.listdir(tmp_path) == ["token.json"]
+
+
+def test_symlinked_token_file_stays_a_symlink_and_the_target_is_renewed(
+    tmp_path, patched_login, umask_022
+):
+    """A symlinked token_path is followed: the link survives, the target is written."""
+    target = tmp_path / "real.json"
+    target.write_text(json.dumps({"stale": True}))
+    link = tmp_path / "token.json"
+    link.symlink_to(target)
+    # The token file the run reads is the link; put the expired token there.
+    target.write_text(
+        json.dumps(
+            {
+                "token": "fake-expired-access-token",
+                "refresh_token": "fake-refresh-token",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "client_id": "fake-client-id",
+                "client_secret": "fake-client-secret",
+                "scopes": keep_alive.SCOPES,
+                "expiry": "2020-01-01T00:00:00Z",
+            }
+        )
+    )
+    config = {
+        "token_path": str(link),
+        "client_secret_path": str(tmp_path / "client_secret.json"),
+    }
+    (tmp_path / "client_secret.json").write_text("{}")
+
+    keep_alive.get_gmail_service(config)
+
+    assert os.path.islink(link)
+    assert os.readlink(link) == str(target)
+    saved = json.loads(target.read_text())
+    assert saved["token"] == "fake-refreshed-access-token"
+    assert saved["refresh_token"] == "fake-refresh-token"
+    assert file_mode(target) == 0o600
 
 
 def test_failed_write_leaves_the_previous_token_file_intact(tmp_path, patched_login):
