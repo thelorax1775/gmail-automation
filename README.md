@@ -47,7 +47,9 @@ cp config.yaml.example config.yaml
 | `token_path` | `token.json` | Where the authorised token is cached |
 
 A relative path in either setting is taken from the folder `keep_alive.py` is in,
-wherever you start the script from; an absolute path is used as it is.
+wherever you start the script from; an absolute path is used as it is. In both
+settings `~` and environment variables are expanded first, so `~/.config/gmail/token.json`
+and `$HOME/.config/gmail/token.json` both point at the file in your home folder.
 
 `scopes` and `accounts` are not supported: the scope is always `gmail.readonly` and one
 run covers the single account in `token_path`. If a config still has either key, the
