@@ -69,6 +69,9 @@ and atomically: the new content goes to a temporary file in the same folder and 
 moved over the old one, so a crash partway leaves the previous token intact.
 `client_secret.json` is yours to protect (`chmod 600 client_secret.json`).
 
+If `token_path` is a symlink, the link is followed: the renewed token is written to the
+file the link points at, and the link itself stays a link.
+
 ## Usage
 
 ```bash
@@ -117,7 +120,8 @@ Schedule it daily, for example with cron:
 
 Later runs need no browser. The access token expires after about an hour; each run
 renews it with the saved refresh token and writes the result back to `token_path`. Only
-the token file is needed for that.
+the token file is needed for that. If `token_path` is a symlink, the link is followed
+and the renewed token is written to the file it points at; the link stays a link.
 
 If Google rejects the refresh token (you revoked the app's access, changed the account
 password in some cases, or the token expired, which happens after 7 days while the OAuth
@@ -125,6 +129,12 @@ consent screen is in "Testing" status), a manual login is needed again. A schedu
 does not open a browser or wait for one: it logs one error saying a manual login is
 needed and exits with code 1. Fix it by running the first-login command above once by
 hand. The same happens if the token file is missing.
+
+If Google itself has a temporary problem (an outage, a 5xx, a timeout), the refresh
+fails with a retryable error. That is not a revoked login, so the run does not ask you
+to log in again: it logs one error saying Google's service had a temporary problem and
+that the next scheduled run will try again, and exits with code 1. The saved token
+file is left untouched, so the next run can renew it normally.
 
 If the token file exists but cannot be read (corrupted JSON or missing required fields
 such as `refresh_token`), the script stops with exit code 1 and logs an error that names
