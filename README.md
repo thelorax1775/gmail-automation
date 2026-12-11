@@ -156,6 +156,41 @@ If `token_path` points to a folder that does not exist, the browser login is nev
 started: the script logs an error naming the missing folder and exits with code 1 before
 any OAuth consent flow begins. Create the folder first, then run the first-login command.
 
+## Updating
+
+This is a plain script with no service to restart; an update is a checkout of the
+new version in the folder it runs from.
+
+```bash
+git fetch --tags
+git checkout <latest tag>          # e.g. the newest from: git tag --sort=-v:refname | head
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python keep_alive.py --config config.yaml   # run once; expect exit code 0
+```
+
+Check the exit code with `echo $?`. Your `config.yaml`, `client_secret.json` and
+`token.json` are gitignored and are not touched by a checkout. If no tag exists yet,
+use `git checkout master && git pull`.
+
+## Rollback
+
+```bash
+git checkout <previous tag>
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python keep_alive.py --config config.yaml   # expect exit code 0
+```
+
+`token.json`, `client_secret.json` and `config.yaml` are untouched by a checkout, so
+nothing needs restoring. There is no other data to back up: if `token.json` is ever
+lost, one `--interactive` login (see First login) creates it again.
+
+## Where it is deployed
+
+Not recorded. The repository does not say where, or whether, a scheduled run exists,
+and it is not on any homelab guest. Whoever schedules it should write the host and the
+schedule here (for example `host X, cron 0 9 * * *, checkout in /path`). Until then,
+treat the cron line under Scheduled runs as an example only.
+
 ## Status
 
 Early prototype. The tests cover it against a fake Gmail; it has not been verified
