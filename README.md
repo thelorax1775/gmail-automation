@@ -189,6 +189,17 @@ major version. CI also runs the tests on Python 3.9 with exactly those lowest ve
 (`uv pip install --resolution lowest-direct -r requirements.txt`), so the lower bounds
 stay true.
 
+## Versioning and releases
+
+The `VERSION` file (semver, currently `0.1.0`) is the single source of the version;
+`python keep_alive.py --version` prints it. To release:
+
+1. Edit `VERSION` (for example `0.2.0`) and merge that change to `master` through a PR.
+2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`
+   (the tag is `v` plus the contents of `VERSION`).
+3. To update or roll back an install: `git fetch --tags && git checkout v0.2.0`, then
+   `pip install -r requirements.txt`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
