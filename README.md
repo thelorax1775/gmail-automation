@@ -169,18 +169,21 @@ against a real Google account. Known gaps:
 
 ```bash
 make install   # venv with requirements.txt and requirements-dev.txt (pytest, ruff)
-make test      # runs pytest from the venv
+make test      # runs ./check.sh
+./check.sh      # ruff check . + pytest; exit 0 = healthy
 ```
 
-or without make: `./venv/bin/python -m pytest` and `./venv/bin/ruff check .`
+`./check.sh` is the single health check, used by `make test` and CI. It uses `./venv`
+(running `make install` first if it is missing), or `ruff` and `pytest` from `PATH` if
+both are already installed. It needs no network, account or secrets.
 
 The tests never contact Google and need no account, client secret or token: the Gmail
 client is built from the API description bundled with `google-api-python-client` and
 answers from canned HTTP replies, and `pytest-socket` (`--disable-socket` in
 `pytest.ini`) fails any test that tries to open a network connection.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `ruff check .` (rules in `ruff.toml`)
-and `pytest` on Python 3.9 and 3.15, plus `make install`, `make test` and a `make run`
+GitHub Actions (`.github/workflows/ci.yml`) runs `./check.sh` (`ruff check .` with rules in
+`ruff.toml`, then `pytest`) on Python 3.9 and 3.15, plus `make install`, `make test` and a `make run`
 that must get as far as the missing client secret, on every pull request and on every
 push to `master`.
 
