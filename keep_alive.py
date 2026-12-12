@@ -238,9 +238,21 @@ def get_gmail_service(config: dict, interactive: bool = False):
     return service
 
 
+def read_version():
+    """Return the version from the VERSION file next to this script."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "VERSION"), encoding="utf-8") as f:
+        return f.read().strip()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Gmail Keep-Alive script"
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s " + read_version(),
     )
     parser.add_argument(
         "--config",

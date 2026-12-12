@@ -1047,3 +1047,19 @@ def test_example_config_offers_only_settings_the_script_reads(caplog):
         text = f.read()
     assert "scopes" not in text
     assert "accounts" not in text
+
+
+def test_version_flag_prints_version_file():
+    import re
+    import subprocess
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
+        version = f.read().strip()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    out = subprocess.run(
+        [sys.executable, os.path.join(root, "keep_alive.py"), "--version"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert out.strip().endswith(version)
+    assert keep_alive.read_version() == version
