@@ -1,10 +1,3 @@
-"""Tests for keep_alive.py.
-
-Nothing here talks to Google. The Gmail client is the real google-api-python-client
-one, built from the API description bundled with the library
-(``static_discovery=True``) and answering from canned HTTP replies. Every
-credential below is a made-up placeholder.
-"""
 
 import datetime
 import json
@@ -27,22 +20,17 @@ FAKE_ADDRESS = "canned-user@example.com"
 
 
 def fake_gmail(*replies):
-    """Return (service, http): a Gmail client that answers from canned replies.
-
-    ``http.request_sequence`` records each request as (uri, method, body, headers).
-    """
     http = HttpMockSequence(list(replies))
     return build("gmail", "v1", http=http, static_discovery=True), http
 
 
 def write_config(tmp_path, **values):
     path = tmp_path / "config.yaml"
-    path.write_text(json.dumps(values))  # JSON is valid YAML
+    path.write_text(json.dumps(values))
     return path
 
 
 def write_fake_token(tmp_path):
-    """A syntactically valid, unexpired authorised-user file with fake values."""
     path = tmp_path / "token.json"
     path.write_text(
         json.dumps(
@@ -62,11 +50,6 @@ def write_fake_token(tmp_path):
 
 @pytest.fixture
 def run_main(monkeypatch, tmp_path, caplog):
-    """Call keep_alive.main() as ``keep_alive.py --config <path>``.
-
-    The run starts in tmp_path; monkeypatch.chdir() makes pytest put the
-    working directory back afterwards.
-    """
     monkeypatch.chdir(tmp_path)
     caplog.set_level(logging.INFO)
 
@@ -90,7 +73,7 @@ def test_successful_run_requests_the_profile_and_logs_the_address(
     with mock.patch.object(
         keep_alive, "get_gmail_service", return_value=service
     ) as login:
-        run_main(config)  # must return, not raise SystemExit
+        run_main(config)
 
     login.assert_called_once()
     assert len(http.request_sequence) == 1
@@ -110,7 +93,6 @@ def test_gmail_error_exits_1_and_logs_an_error(run_main, tmp_path, caplog):
             run_main(config)
 
     assert exit_info.value.code == 1
-    # The request was really made and it was the canned 500 that failed the run.
     assert urlsplit(http.request_sequence[0][0]).path == "/gmail/v1/users/me/profile"
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert errors
@@ -153,8 +135,6 @@ def test_valid_token_is_used_without_the_browser_flow(tmp_path):
     before = token.read_text()
     config = {
         "token_path": str(token),
-        # Present on purpose: the flow must be skipped because the token is
-        # valid, not because the client secret is missing.
         "client_secret_path": str(tmp_path / "client_secret.json"),
     }
     (tmp_path / "client_secret.json").write_text("{}")
@@ -176,7 +156,6 @@ def test_valid_token_is_used_without_the_browser_flow(tmp_path):
 
 
 def test_valid_token_end_to_end_run_succeeds(run_main, tmp_path, caplog):
-    """main() with a saved token: real login code path, canned Gmail reply."""
     token = write_fake_token(tmp_path)
     config = write_config(
         tmp_path,
@@ -197,11 +176,7 @@ def test_valid_token_end_to_end_run_succeeds(run_main, tmp_path, caplog):
     assert FAKE_ADDRESS in caplog.text
 
 
-# --- Token refresh, the login guard and the token file -----------------------
-
-
 def test_invalid_json_token_exits_1(tmp_path, caplog):
-    """Invalid JSON in token file -> SystemExit 1, clear error, file unchanged."""
     token_path = tmp_path / "token.json"
     token_path.write_text('{"refresh_token": "***", "client_id"')
     before = token_path.read_bytes()
@@ -223,14 +198,13 @@ def test_invalid_json_token_exits_1(tmp_path, caplog):
     assert str(token_path) in caplog.text
     assert "cannot be used" in caplog.text
     assert "--interactive" in caplog.text
-    assert token_path.read_bytes() == before  # file unchanged
+    assert token_path.read_bytes() == before
     flow.from_client_secrets_file.assert_not_called()
 
 
 def test_token_missing_refresh_token_exits_1_and_logs_clear_error(
     tmp_path, caplog
 ):
-    """Valid JSON without refresh_token -> SystemExit 1, clear error, file unchanged."""
     token_path = tmp_path / "token.json"
     token_path.write_text(
         json.dumps(
@@ -260,7 +234,7 @@ def test_token_missing_refresh_token_exits_1_and_logs_clear_error(
     assert str(token_path) in caplog.text
     assert "cannot be used" in caplog.text
     assert "--interactive" in caplog.text
-    assert token_path.read_bytes() == before  # file unchanged
+    assert token_path.read_bytes() == before
     flow.from_client_secrets_file.assert_not_called()
 
 
@@ -275,7 +249,6 @@ def test_token_missing_refresh_token_exits_1_and_logs_clear_error(
     ids=["list", "null", "string", "number"],
 )
 def test_wrong_shape_token_exits_1(tmp_path, caplog, bad_content):
-    """Token file holds valid JSON of the wrong shape -> SystemExit 1, clear error."""
     token_path = tmp_path / "token.json"
     token_path.write_text(bad_content)
     before = token_path.read_bytes()
@@ -297,7 +270,7 @@ def test_wrong_shape_token_exits_1(tmp_path, caplog, bad_content):
     assert str(token_path) in caplog.text
     assert "cannot be used" in caplog.text
     assert "--interactive" in caplog.text
-    assert token_path.read_bytes() == before  # file unchanged
+    assert token_path.read_bytes() == before
     flow.from_client_secrets_file.assert_not_called()
 
 
@@ -312,7 +285,6 @@ def test_wrong_shape_token_exits_1(tmp_path, caplog, bad_content):
     ids=["not-json", "empty-list", "empty-object", "wrong-shape"],
 )
 def test_unusable_client_secrets_exits_1(tmp_path, caplog, bad_content):
-    """Client secrets file not JSON or wrong shape -> SystemExit 1, clear error."""
     token_path = tmp_path / "token.json"
     client_secret_path = tmp_path / "client_secret.json"
     client_secret_path.write_text(bad_content)
@@ -338,7 +310,6 @@ def test_unusable_client_secrets_exits_1(tmp_path, caplog, bad_content):
 
 
 def test_missing_token_folder_exits_1_before_browser_login(tmp_path, caplog):
-    """token_path folder doesn't exist -> SystemExit 1, clear error, flow not called."""
     token_path = tmp_path / "missing" / "token.json"
 
     config = {
@@ -359,7 +330,6 @@ def test_missing_token_folder_exits_1_before_browser_login(tmp_path, caplog):
 
 
 def write_expired_token(tmp_path, mode=None):
-    """An authorised-user file whose access token expired in 2020. Fake values."""
     path = tmp_path / "token.json"
     path.write_text(
         json.dumps(
@@ -380,7 +350,6 @@ def write_expired_token(tmp_path, mode=None):
 
 
 def login_config(tmp_path, client_secret=True):
-    """Config dict pointing at tmp_path; optionally with a (fake) client secret."""
     if client_secret:
         (tmp_path / "client_secret.json").write_text("{}")
     return {
@@ -390,13 +359,11 @@ def login_config(tmp_path, client_secret=True):
 
 
 def fake_refresh(creds, request):
-    """Stands in for Credentials.refresh: what a successful renewal leaves behind."""
     creds.token = "fake-refreshed-access-token"
     creds.expiry = datetime.datetime(2999, 1, 1)
 
 
 def fake_flow_credentials():
-    """What the browser flow would hand back after a login. Fake values."""
     return Credentials(
         token="fake-new-login-access-token",
         refresh_token="fake-new-login-refresh-token",
@@ -427,11 +394,6 @@ def umask_022():
 
 @pytest.fixture
 def patched_login(monkeypatch):
-    """Mock Credentials.refresh, InstalledAppFlow and build; stdin is not a tty.
-
-    Returns a namespace with ``refresh``, ``flow`` (the InstalledAppFlow mock),
-    ``run_local_server`` and ``build``.
-    """
     set_stdin_tty(monkeypatch, False)
     with mock.patch.object(
         Credentials, "refresh", autospec=True, side_effect=fake_refresh
@@ -468,7 +430,6 @@ def test_expired_token_is_refreshed_without_the_browser_flow(tmp_path, patched_l
 def test_refresh_works_without_a_client_secret_file_or_a_terminal(
     tmp_path, patched_login
 ):
-    """The usual cron run: only the token file is needed to renew the login."""
     token = write_expired_token(tmp_path)
     config = login_config(tmp_path, client_secret=False)
 
@@ -568,7 +529,6 @@ def test_interactive_argument_runs_the_browser_flow_without_a_terminal(
 def test_interactive_flag_on_the_command_line_allows_the_browser_flow(
     run_main, tmp_path, patched_login, monkeypatch, caplog
 ):
-    """``--interactive`` reaches the login code; without it the same run exits 1."""
     cfg = login_config(tmp_path)
     config = write_config(tmp_path, **cfg)
     service, _ = fake_gmail(
@@ -646,8 +606,6 @@ def test_failed_write_leaves_the_previous_token_file_intact(tmp_path, patched_lo
     seen = []
 
     def failing_replace(src, dst):
-        # The new token must already be complete in a temporary file next to
-        # the real one: that is what makes the swap atomic.
         seen.append((src, dst, open(src).read(), file_mode(src)))
         raise OSError("fake failure partway through the write")
 
@@ -663,23 +621,14 @@ def test_failed_write_leaves_the_previous_token_file_intact(tmp_path, patched_lo
     assert json.loads(written)["token"] == "fake-refreshed-access-token"
     assert mode == 0o600
     assert token.read_text() == before
-    # The temporary file is cleaned up, so no stray copy of the token is left.
     assert sorted(os.listdir(tmp_path)) == ["client_secret.json", "token.json"]
 
-
-# --- The --config path, the config file's content and unsupported keys -------
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(keep_alive.__file__))
 
 
 @pytest.fixture
 def run_in(monkeypatch, caplog):
-    """Call main() as ``keep_alive.py --config <argument>`` started in a folder.
-
-    The login is replaced by a mock that hands back a canned Gmail client, so
-    nothing is read or written at the paths the config names. Returns that
-    mock; ``login.call_args.args[0]`` is the config main() passed to the login.
-    """
     caplog.set_level(logging.INFO)
 
     def _run(start_dir, config_argument):
@@ -689,8 +638,6 @@ def run_in(monkeypatch, caplog):
         )
 
         def canned_gmail(*args, **kwargs):
-            # Built only when the login is reached, so a run that stops at the
-            # config logs nothing but its own lines.
             return fake_gmail(
                 ({"status": "200"}, json.dumps({"emailAddress": FAKE_ADDRESS}))
             )[0]
