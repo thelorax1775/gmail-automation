@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Health check: exit 0 = healthy. Runs `ruff check .` and `pytest`.
-# Uses ./venv (created with `make install` if missing); if ruff and pytest are
-# already on PATH (e.g. CI), uses those instead. No network or secrets needed:
-# the tests run with sockets disabled.
 set -euo pipefail
 cd "$(dirname "$0")"
 
