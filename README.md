@@ -47,7 +47,9 @@ cp config.yaml.example config.yaml
 | `token_path` | `token.json` | Where the authorised token is cached |
 
 A relative path in either setting is taken from the folder `keep_alive.py` is in,
-wherever you start the script from; an absolute path is used as it is.
+wherever you start the script from; an absolute path is used as it is. In both
+settings `~` and environment variables are expanded first, so `~/.config/gmail/token.json`
+and `$HOME/.config/gmail/token.json` both point at the file in your home folder.
 
 `scopes` and `accounts` are not supported: the scope is always `gmail.readonly` and one
 run covers the single account in `token_path`. If a config still has either key, the
@@ -66,6 +68,9 @@ read access to all mail in the account. The script always writes it owner-only (
 and atomically: the new content goes to a temporary file in the same folder and is then
 moved over the old one, so a crash partway leaves the previous token intact.
 `client_secret.json` is yours to protect (`chmod 600 client_secret.json`).
+
+If `token_path` is a symlink, the link is followed: the renewed token is written to the
+file the link points at, and the link itself stays a link.
 
 ## Usage
 
@@ -115,7 +120,8 @@ Schedule it daily, for example with cron:
 
 Later runs need no browser. The access token expires after about an hour; each run
 renews it with the saved refresh token and writes the result back to `token_path`. Only
-the token file is needed for that.
+the token file is needed for that. If `token_path` is a symlink, the link is followed
+and the renewed token is written to the file it points at; the link stays a link.
 
 If Google rejects the refresh token (you revoked the app's access, changed the account
 password in some cases, or the token expired, which happens after 7 days while the OAuth
@@ -123,6 +129,12 @@ consent screen is in "Testing" status), a manual login is needed again. A schedu
 does not open a browser or wait for one: it logs one error saying a manual login is
 needed and exits with code 1. Fix it by running the first-login command above once by
 hand. The same happens if the token file is missing.
+
+If Google itself has a temporary problem (an outage, a 5xx, a timeout), the refresh
+fails with a retryable error. That is not a revoked login, so the run does not ask you
+to log in again: it logs one error saying Google's service had a temporary problem and
+that the next scheduled run will try again, and exits with code 1. The saved token
+file is left untouched, so the next run can renew it normally.
 
 If the token file exists but cannot be read (corrupted JSON or missing required fields
 such as `refresh_token`), the script stops with exit code 1 and logs an error that names
@@ -144,6 +156,41 @@ If `token_path` points to a folder that does not exist, the browser login is nev
 started: the script logs an error naming the missing folder and exits with code 1 before
 any OAuth consent flow begins. Create the folder first, then run the first-login command.
 
+## Updating
+
+This is a plain script with no service to restart; an update is a checkout of the
+new version in the folder it runs from.
+
+```bash
+git fetch --tags
+git checkout <latest tag>          # e.g. the newest from: git tag --sort=-v:refname | head
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python keep_alive.py --config config.yaml   # run once; expect exit code 0
+```
+
+Check the exit code with `echo $?`. Your `config.yaml`, `client_secret.json` and
+`token.json` are gitignored and are not touched by a checkout. If no tag exists yet,
+use `git checkout master && git pull`.
+
+## Rollback
+
+```bash
+git checkout <previous tag>
+./venv/bin/pip install -r requirements.txt
+./venv/bin/python keep_alive.py --config config.yaml   # expect exit code 0
+```
+
+`token.json`, `client_secret.json` and `config.yaml` are untouched by a checkout, so
+nothing needs restoring. There is no other data to back up: if `token.json` is ever
+lost, one `--interactive` login (see First login) creates it again.
+
+## Where it is deployed
+
+Not recorded. The repository does not say where, or whether, a scheduled run exists,
+and it is not on any homelab guest. Whoever schedules it should write the host and the
+schedule here (for example `host X, cron 0 9 * * *, checkout in /path`). Until then,
+treat the cron line under Scheduled runs as an example only.
+
 ## Status
 
 Early prototype. The tests cover it against a fake Gmail; it has not been verified
@@ -157,18 +204,21 @@ against a real Google account. Known gaps:
 
 ```bash
 make install   # venv with requirements.txt and requirements-dev.txt (pytest, ruff)
-make test      # runs pytest from the venv
+make test      # runs ./check.sh
+./check.sh      # ruff check . + pytest; exit 0 = healthy
 ```
 
-or without make: `./venv/bin/python -m pytest` and `./venv/bin/ruff check .`
+`./check.sh` is the single health check, used by `make test` and CI. It uses `./venv`
+(running `make install` first if it is missing), or `ruff` and `pytest` from `PATH` if
+both are already installed. It needs no network, account or secrets.
 
 The tests never contact Google and need no account, client secret or token: the Gmail
 client is built from the API description bundled with `google-api-python-client` and
 answers from canned HTTP replies, and `pytest-socket` (`--disable-socket` in
 `pytest.ini`) fails any test that tries to open a network connection.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `ruff check .` (rules in `ruff.toml`)
-and `pytest` on Python 3.9 and 3.15, plus `make install`, `make test` and a `make run`
+GitHub Actions (`.github/workflows/ci.yml`) runs `./check.sh` (`ruff check .` with rules in
+`ruff.toml`, then `pytest`) on Python 3.9 and 3.15, plus `make install`, `make test` and a `make run`
 that must get as far as the missing client secret, on every pull request and on every
 push to `master`.
 
@@ -176,6 +226,17 @@ push to `master`.
 major version. CI also runs the tests on Python 3.9 with exactly those lowest versions
 (`uv pip install --resolution lowest-direct -r requirements.txt`), so the lower bounds
 stay true.
+
+## Versioning and releases
+
+The `VERSION` file (semver, currently `0.1.0`) is the single source of the version;
+`python keep_alive.py --version` prints it. To release:
+
+1. Edit `VERSION` (for example `0.2.0`) and merge that change to `master` through a PR.
+2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`
+   (the tag is `v` plus the contents of `VERSION`).
+3. To update or roll back an install: `git fetch --tags && git checkout v0.2.0`, then
+   `pip install -r requirements.txt`.
 
 ## License
 

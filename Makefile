@@ -9,7 +9,7 @@ run:
 	./venv/bin/python keep_alive.py --config config.yaml
 
 test:
-	./venv/bin/python -m pytest
+	./check.sh
 
 clean:
 	rm -rf venv __pycache__ *.pyc
